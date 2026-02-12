@@ -1,0 +1,5 @@
+{
+  "name": "Hello World AI",
+  "description": "A modern, aesthetic greeting generator using Gemini AI.",
+  "requestFramePermissions": []
+}
