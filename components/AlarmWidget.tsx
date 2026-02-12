@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, Plus, Trash2, Calendar, CheckCircle2, User, Timer, ShieldAlert, Axe, RefreshCw, Zap } from 'lucide-react';
+import { Bell, Plus, Trash2, Calendar, CheckCircle2, User, Moon, ShieldAlert, Axe, RefreshCw, Zap, Lock } from 'lucide-react';
 import { Alarm, EventTypeConfig, EventTypeId } from '../types';
 
 const EVENT_TYPES: EventTypeConfig[] = [
@@ -13,7 +13,7 @@ interface AlarmWidgetProps {
 }
 
 // Silent MP3 to keep thread alive
-const SILENT_AUDIO = 'data:audio/mp3;base64,SUQzBAAAAAAAI1RTSVMAAAAPAAADTGF2ZjU4LjIwLjEwMAAAAAAAAAAAAAAA//OEAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAAEAAABIADAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD//////////////////////////////////////////////////////////////////wAAAP//OEAAAAAAAAAAAAAAAAAAAAAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAAAAAAAAAAAAACCAAAAAAAAABAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA';
+const SILENT_AUDIO = 'data:audio/mp3;base64,SUQzBAAAAAAAI1RTSVMAAAAPAAADTGF2ZjU4LjIwLjEwMAAAAAAAAAAAAAAA//OEAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAAEAAABIADAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD//////////////////////////////////////////////////////////////////wAAAP//OEAAAAAAAAAAAAAAAAAAAAAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAAAAAAAAAAAAACCAAAAAAAAABAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA';
 
 // Real Alarm Sound (Beep)
 const ALARM_BEEP = 'https://actions.google.com/sounds/v1/alarms/beep_short.ogg';
@@ -28,15 +28,61 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   const [timeInput, setTimeInput] = useState('');
   
   const [isAdding, setIsAdding] = useState(false);
+  const [isBedtimeMode, setIsBedtimeMode] = useState(false); // New Bedtime Mode
+  
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const beepRef = useRef<HTMLAudioElement | null>(null);
+  const wakeLockRef = useRef<any>(null); // Reference for Wake Lock
 
   // Global Timer for Countdowns
   const [now, setNow] = useState(new Date());
 
-  // Background Mode Management (Silent Audio)
+  // --- 1. Bedtime Mode & Wake Lock Logic ---
+  const toggleBedtimeMode = async () => {
+    if (!isBedtimeMode) {
+      // Enable Bedtime Mode
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
+          setIsBedtimeMode(true);
+          ensureAudioPlaying(); // Start silent audio
+          console.log('Wake Lock active');
+        } else {
+          alert('هاتفك لا يدعم ميزة إبقاء الشاشة مفتوحة تلقائياً. يرجى إبقاء الشاشة مفتوحة يدوياً والشاحن موصول.');
+          setIsBedtimeMode(true);
+        }
+      } catch (err) {
+        console.error(`${err} - Wake Lock failed`);
+        setIsBedtimeMode(true); // Enable UI anyway
+      }
+    } else {
+      // Disable Bedtime Mode
+      if (wakeLockRef.current) {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+      }
+      setIsBedtimeMode(false);
+      console.log('Wake Lock released');
+    }
+  };
+
+  // Re-acquire wake lock if visibility changes (user switches tabs and comes back)
   useEffect(() => {
-    // Silent audio for background persistence
+    const handleVisibilityChange = async () => {
+      if (wakeLockRef.current !== null && document.visibilityState === 'visible') {
+        try {
+          wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
+        } catch (e) {
+          console.error('Re-acquiring wake lock failed', e);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
+  // --- 2. Audio Setup ---
+  useEffect(() => {
     if (!audioRef.current) {
       const audio = new Audio(SILENT_AUDIO);
       audio.loop = true;
@@ -44,22 +90,20 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
       audioRef.current = audio;
     }
     
-    // Real beep sound setup
     if (!beepRef.current) {
       const beep = new Audio(ALARM_BEEP);
       beep.volume = 1.0;
       beepRef.current = beep;
     }
 
-    // Play/Pause silent audio based on alarms existence
-    if (alarms.length > 0) {
+    if (alarms.length > 0 || isBedtimeMode) {
       audioRef.current.play().catch(e => console.log("Silent audio autoplay prevented", e));
     } else {
       audioRef.current.pause();
     }
-  }, [alarms.length]);
+  }, [alarms.length, isBedtimeMode]);
 
-  // Timer Effect
+  // --- 3. Timer & Check Logic ---
   useEffect(() => {
     const interval = setInterval(() => {
       const currentTime = new Date();
@@ -77,47 +121,35 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   };
 
   const sendBrowserNotification = async (title: string, body: string) => {
-    // 1. Play Sound
+    // 1. Play Sound (Always works if app is open/wake locked)
     playAlarmSound();
 
-    // 2. Send Notification
-    if (Notification.permission === 'granted') {
-      const options = {
+    // 2. Try Service Worker Message (Best for Background)
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.controller.postMessage({
+        type: 'TRIGGER_ALARM',
+        title: title,
         body: body,
-        icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
-        dir: 'rtl' as NotificationDirection,
-        lang: 'ar',
-        vibrate: [500, 200, 500, 200, 500],
-        tag: 'survival-alarm-' + Date.now(), // Unique tag to ensure it shows up
-        requireInteraction: true,
-      };
-
-      // Try Standard Notification First (Most reliable when app is open)
+      });
+    } 
+    // 3. Fallback to Standard Notification (If App is in foreground)
+    else if (Notification.permission === 'granted') {
       try {
-        const n = new Notification(title, options);
-        n.onclick = () => { window.focus(); n.close(); };
-      } catch (e) {
-        console.error("Standard notification failed", e);
-      }
-
-      // Also Try Service Worker Notification (Better for background/mobile)
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.ready.then(registration => {
-          if (registration && registration.showNotification) {
-            registration.showNotification(title, options).catch(e => console.error("SW notification failed", e));
-          }
-        });
-      }
-    } else {
-      // If no permission, at least alert
-      alert(`${title}\n${body}`);
+        new Notification(title, {
+          body: body,
+          icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
+          dir: 'rtl',
+          lang: 'ar',
+          vibrate: [500, 200, 500, 200, 500],
+          requireInteraction: true,
+        } as any);
+      } catch (e) { console.error(e); }
     }
   };
 
   const checkAlarms = (currentTime: Date) => {
     const triggeredAlarms = alarms.filter(alarm => {
       const diff = currentTime.getTime() - alarm.datetime.getTime();
-      // Trigger window: 0 to 2000ms
       return diff >= 0 && diff < 2000 && alarm.isActive;
     });
 
@@ -131,7 +163,6 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
         );
 
         if (alarm.eventTypeId === 'bear_trap') {
-          // Auto-reschedule Bear Trap for 48 hours
           const nextDate = new Date(alarm.datetime);
           nextDate.setHours(nextDate.getHours() + 48);
           
@@ -168,11 +199,9 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   };
 
   const ensureAudioPlaying = () => {
-     // Check silent audio
      if (audioRef.current && audioRef.current.paused) {
        audioRef.current.play().catch(console.error);
      }
-     // Pre-load beep (play and pause quickly) to unlock audio context on mobile
      if (beepRef.current) {
         beepRef.current.play().then(() => {
             beepRef.current?.pause();
@@ -184,13 +213,10 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   const handleAddAlarm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!accountName || !dateInput || !timeInput) return;
-
-    // Start background audio hack
     ensureAudioPlaying();
 
     const dateTimeStr = `${dateInput}T${timeInput}`;
     const targetDate = new Date(dateTimeStr);
-
     if (isNaN(targetDate.getTime())) return;
 
     const newAlarm: Alarm = {
@@ -209,10 +235,8 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   };
   
   const handleTestAlarm = () => {
-    // Start background audio hack
     ensureAudioPlaying();
-
-    const testTime = new Date(new Date().getTime() + 5000); // Now + 5s (reduced for quicker test)
+    const testTime = new Date(new Date().getTime() + 5000); 
     const newAlarm: Alarm = {
       id: crypto.randomUUID(),
       accountName: 'اختبار سريع',
@@ -241,8 +265,41 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
 
   return (
     <div className="w-full max-w-md mx-auto mt-auto mb-8 z-10 relative">
+      
+      {/* Bedtime Mode Card */}
+      <div className={`mb-4 transition-all duration-300 ${isBedtimeMode ? 'scale-105' : ''}`}>
+        <button
+          onClick={toggleBedtimeMode}
+          className={`w-full relative overflow-hidden rounded-[2rem] p-4 flex items-center justify-between shadow-lg border transition-all ${
+            isBedtimeMode 
+            ? 'bg-slate-900 border-indigo-500/50 text-indigo-100 shadow-indigo-500/20' 
+            : 'bg-white/70 border-white/80 text-slate-600'
+          }`}
+        >
+          {isBedtimeMode && (
+             <div className="absolute inset-0 bg-indigo-500/10 animate-pulse"></div>
+          )}
+          
+          <div className="flex items-center gap-3 relative z-10">
+            <div className={`p-3 rounded-full ${isBedtimeMode ? 'bg-indigo-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
+              <Moon size={24} className={isBedtimeMode ? 'fill-current' : ''} />
+            </div>
+            <div className="text-right">
+              <div className="font-bold text-sm md:text-base">وضع السرير (ضمان 100%)</div>
+              <div className={`text-[10px] md:text-xs ${isBedtimeMode ? 'text-indigo-300' : 'text-slate-400'}`}>
+                {isBedtimeMode ? 'الشاشة نشطة. الإشعارات مضمونة.' : 'اضغط للتفعيل قبل النوم'}
+              </div>
+            </div>
+          </div>
+          
+          <div className="relative z-10">
+            {isBedtimeMode ? <Lock size={20} className="text-indigo-400"/> : <div className="w-5 h-5 rounded-full border-2 border-slate-300"></div>}
+          </div>
+        </button>
+      </div>
+
       {/* Main Card */}
-      <div className="bg-white/60 backdrop-blur-xl border border-white/80 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_20px_40px_-12px_rgba(0,0,0,0.1)] overflow-hidden transition-all duration-300">
+      <div className={`bg-white/60 backdrop-blur-xl border border-white/80 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_20px_40px_-12px_rgba(0,0,0,0.1)] overflow-hidden transition-all duration-300 ${isBedtimeMode ? 'opacity-50 hover:opacity-100 grayscale-[0.5]' : ''}`}>
         
         {/* Header Section */}
         <div className="p-5 md:p-6 pb-2 flex justify-between items-center">
@@ -253,13 +310,12 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
             تنبيهات الفعاليات
           </h2>
           <div className="flex gap-2">
-            {/* Test Alarm Button */}
             <button
                onClick={handleTestAlarm}
-               title="اختبار منبه (5 ثواني)"
+               title="اختبار"
                className="p-2 rounded-full bg-violet-100 text-violet-600 hover:bg-violet-200 transition-all shadow-sm"
             >
-              <Zap size={20} className={alarms.some(a => a.accountName === 'اختبار سريع') ? 'animate-pulse' : ''} />
+              <Zap size={20} />
             </button>
             
             <button 

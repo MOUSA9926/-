@@ -1,4 +1,4 @@
-const CACHE_NAME = 'survival-app-v2';
+const CACHE_NAME = 'survival-app-v3';
 const URLS_TO_CACHE = [
   '/',
   '/index.html',
@@ -42,33 +42,20 @@ self.addEventListener('activate', (event) => {
 
 // Fetch Event: Cache First, then Network
 self.addEventListener('fetch', (event) => {
-  // Skip cross-origin requests that aren't in our cache list logic (simplified)
   if (!event.request.url.startsWith('http')) return;
 
   event.respondWith(
     caches.match(event.request).then((response) => {
-      // Return cached response if found
-      if (response) {
-        return response;
-      }
+      if (response) return response;
       
-      // Otherwise fetch from network
-      return fetch(event.request).then(
-        (response) => {
-          // Check if we received a valid response
+      return fetch(event.request).then((response) => {
           if(!response || response.status !== 200 || response.type !== 'basic') {
             return response;
           }
-
-          // Clone the response
           const responseToCache = response.clone();
-
-          caches.open(CACHE_NAME)
-            .then((cache) => {
-              // Cache dynamic requests if needed, but for now mostly relying on install cache
-              // cache.put(event.request, responseToCache); 
-            });
-
+          caches.open(CACHE_NAME).then((cache) => {
+             // Optional: cache dynamic assets
+          });
           return response;
         }
       );
@@ -76,22 +63,39 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+// --- MESSAGE LISTENER (CRITICAL FOR BACKGROUND ALARMS) ---
+// This allows the main thread (kept alive by silent audio) to ask the SW to show a notification
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'TRIGGER_ALARM') {
+    const title = event.data.title || 'تنبيه';
+    const options = {
+      body: event.data.body || 'حان الموعد!',
+      icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
+      dir: 'rtl',
+      lang: 'ar',
+      vibrate: [500, 200, 500, 200, 500],
+      tag: 'alarm-' + Date.now(),
+      renotify: true,
+      requireInteraction: true,
+      data: { url: '/' } // Store URL to open on click
+    };
+
+    self.registration.showNotification(title, options);
+  }
+});
+
 // Handle Notification Clicks
 self.addEventListener('notificationclick', function(event) {
   event.notification.close();
-
-  // Focus on the app window if open, or open a new one
+  
   event.waitUntil(
     clients.matchAll({type: 'window', includeUncontrolled: true}).then(function(clientList) {
-      // Check if there is already a window/tab open with the target URL
       for (var i = 0; i < clientList.length; i++) {
         var client = clientList[i];
-        // If so, focus it.
         if (client.url === '/' && 'focus' in client) {
           return client.focus();
         }
       }
-      // If not, open a new window/tab.
       if (clients.openWindow) {
         return clients.openWindow('/');
       }
