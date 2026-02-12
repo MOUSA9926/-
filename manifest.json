@@ -1,12 +1,14 @@
 {
   "name": "صراع البقاء",
   "short_name": "Survival",
-  "start_url": ".",
+  "start_url": "/",
   "display": "standalone",
-  "background_color": "#f1f5f9",
+  "background_color": "#0f172a",
   "theme_color": "#0f172a",
   "description": "نظام إدارة عمليات صراع البقاء",
   "orientation": "portrait",
+  "scope": "/",
+  "id": "/",
   "icons": [
     {
       "src": "https://cdn-icons-png.flaticon.com/512/942/942748.png",

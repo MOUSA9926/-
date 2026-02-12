@@ -12,8 +12,11 @@ interface AlarmWidgetProps {
   notificationPermission: NotificationPermission;
 }
 
-// Silent MP3 Base64 - keeps the browser thread alive on mobile
-const SILENT_AUDIO = 'data:audio/mp3;base64,SUQzBAAAAAAAI1RTSVMAAAAPAAADTGF2ZjU4LjIwLjEwMAAAAAAAAAAAAAAA//OEAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAAEAAABIADAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD//////////////////////////////////////////////////////////////////wAAAP//OEAAAAAAAAAAAAAAAAAAAAAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAAAAAAAAAAAAACCAAAAAAAAABAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA';
+// Silent MP3 to keep thread alive
+const SILENT_AUDIO = 'data:audio/mp3;base64,SUQzBAAAAAAAI1RTSVMAAAAPAAADTGF2ZjU4LjIwLjEwMAAAAAAAAAAAAAAA//OEAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAAEAAABIADAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD//////////////////////////////////////////////////////////////////wAAAP//OEAAAAAAAAAAAAAAAAAAAAAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAAAAAAAAAAAAACCAAAAAAAAABAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA';
+
+// Real Alarm Sound (Beep)
+const ALARM_BEEP = 'https://actions.google.com/sounds/v1/alarms/beep_short.ogg';
 
 const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => {
   const [alarms, setAlarms] = useState<Alarm[]>([]);
@@ -26,30 +29,37 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   
   const [isAdding, setIsAdding] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const beepRef = useRef<HTMLAudioElement | null>(null);
 
   // Global Timer for Countdowns
   const [now, setNow] = useState(new Date());
 
   // Background Mode Management (Silent Audio)
   useEffect(() => {
-    // Create audio element if not exists
+    // Silent audio for background persistence
     if (!audioRef.current) {
       const audio = new Audio(SILENT_AUDIO);
       audio.loop = true;
-      audio.volume = 0.01; // Almost silent, but technically playing
+      audio.volume = 0.01; 
       audioRef.current = audio;
     }
+    
+    // Real beep sound setup
+    if (!beepRef.current) {
+      const beep = new Audio(ALARM_BEEP);
+      beep.volume = 1.0;
+      beepRef.current = beep;
+    }
 
-    // Play/Pause based on alarms
+    // Play/Pause silent audio based on alarms existence
     if (alarms.length > 0) {
-      // Use a user interaction based trigger elsewhere, but try here too
-      audioRef.current.play().catch(e => console.log("Audio autoplay prevented, waiting for interaction", e));
+      audioRef.current.play().catch(e => console.log("Silent audio autoplay prevented", e));
     } else {
       audioRef.current.pause();
     }
   }, [alarms.length]);
 
-  // Timer Effect: Updates 'now' and checks for alarms triggering
+  // Timer Effect
   useEffect(() => {
     const interval = setInterval(() => {
       const currentTime = new Date();
@@ -59,41 +69,55 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
     return () => clearInterval(interval);
   }, [alarms]); 
 
+  const playAlarmSound = () => {
+    if (beepRef.current) {
+      beepRef.current.currentTime = 0;
+      beepRef.current.play().catch(e => console.error("Error playing beep", e));
+    }
+  };
+
   const sendBrowserNotification = async (title: string, body: string) => {
-    // Play a real alarm sound here if needed, in addition to the notification
-    
+    // 1. Play Sound
+    playAlarmSound();
+
+    // 2. Send Notification
     if (Notification.permission === 'granted') {
       const options = {
         body: body,
         icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
         dir: 'rtl' as NotificationDirection,
         lang: 'ar',
-        vibrate: [500, 200, 500, 200, 500, 200, 500], // Aggressive vibration
-        tag: 'survival-alarm',
-        renotify: true,
+        vibrate: [500, 200, 500, 200, 500],
+        tag: 'survival-alarm-' + Date.now(), // Unique tag to ensure it shows up
         requireInteraction: true,
       };
 
+      // Try Standard Notification First (Most reliable when app is open)
       try {
-        const reg = await navigator.serviceWorker.ready;
-        if (reg && reg.showNotification) {
-          await reg.showNotification(title, options);
-        } else {
-          new Notification(title, options);
-        }
+        const n = new Notification(title, options);
+        n.onclick = () => { window.focus(); n.close(); };
       } catch (e) {
-        try {
-           new Notification(title, options as any);
-        } catch (err) {
-           console.error("Notification failed", err);
-        }
+        console.error("Standard notification failed", e);
       }
+
+      // Also Try Service Worker Notification (Better for background/mobile)
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then(registration => {
+          if (registration && registration.showNotification) {
+            registration.showNotification(title, options).catch(e => console.error("SW notification failed", e));
+          }
+        });
+      }
+    } else {
+      // If no permission, at least alert
+      alert(`${title}\n${body}`);
     }
   };
 
   const checkAlarms = (currentTime: Date) => {
     const triggeredAlarms = alarms.filter(alarm => {
       const diff = currentTime.getTime() - alarm.datetime.getTime();
+      // Trigger window: 0 to 2000ms
       return diff >= 0 && diff < 2000 && alarm.isActive;
     });
 
@@ -103,7 +127,7 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
         
         sendBrowserNotification(
           `⚠️ حان موعد: ${eventName}`,
-          `الحساب: ${alarm.accountName} - حان وقت الدفاع!`
+          `الحساب: ${alarm.accountName}`
         );
 
         if (alarm.eventTypeId === 'bear_trap') {
@@ -144,9 +168,16 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   };
 
   const ensureAudioPlaying = () => {
-     // This function must be called during a user interaction (click)
+     // Check silent audio
      if (audioRef.current && audioRef.current.paused) {
        audioRef.current.play().catch(console.error);
+     }
+     // Pre-load beep (play and pause quickly) to unlock audio context on mobile
+     if (beepRef.current) {
+        beepRef.current.play().then(() => {
+            beepRef.current?.pause();
+            beepRef.current!.currentTime = 0;
+        }).catch(console.error);
      }
   };
 
@@ -181,7 +212,7 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
     // Start background audio hack
     ensureAudioPlaying();
 
-    const testTime = new Date(new Date().getTime() + 10000); // Now + 10s
+    const testTime = new Date(new Date().getTime() + 5000); // Now + 5s (reduced for quicker test)
     const newAlarm: Alarm = {
       id: crypto.randomUUID(),
       accountName: 'اختبار سريع',
@@ -225,7 +256,7 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
             {/* Test Alarm Button */}
             <button
                onClick={handleTestAlarm}
-               title="اختبار منبه (10 ثواني)"
+               title="اختبار منبه (5 ثواني)"
                className="p-2 rounded-full bg-violet-100 text-violet-600 hover:bg-violet-200 transition-all shadow-sm"
             >
               <Zap size={20} className={alarms.some(a => a.accountName === 'اختبار سريع') ? 'animate-pulse' : ''} />

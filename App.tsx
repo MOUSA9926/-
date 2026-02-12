@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Swords } from 'lucide-react';
+import { Swords, Download } from 'lucide-react';
 import TimeDisplay from './components/TimeDisplay';
 import AlarmWidget from './components/AlarmWidget';
 
 const App: React.FC = () => {
   const [notificationStatus, setNotificationStatus] = useState<NotificationPermission>('default');
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
 
   useEffect(() => {
     // Check current permission
@@ -18,6 +19,20 @@ const App: React.FC = () => {
         });
       }
     }
+
+    // PWA Install Prompt Listener
+    const handleInstallPrompt = (e: Event) => {
+      // Prevent the mini-infobar from appearing on mobile
+      e.preventDefault();
+      // Stash the event so it can be triggered later.
+      setInstallPrompt(e);
+    };
+
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
+    };
   }, []);
 
   const requestPermissionManual = () => {
@@ -25,6 +40,17 @@ const App: React.FC = () => {
       Notification.requestPermission().then(permission => {
         setNotificationStatus(permission);
       });
+    }
+  };
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return;
+    // Show the install prompt
+    installPrompt.prompt();
+    // Wait for the user to respond to the prompt
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setInstallPrompt(null);
     }
   };
 
@@ -88,6 +114,17 @@ const App: React.FC = () => {
               <p className={`font-bold text-[10px] md:text-sm tracking-[0.2em] uppercase mt-1 font-sans opacity-80 transition-colors ${notificationStatus === 'granted' ? 'text-slate-600' : 'text-red-500'}`}>
                 {notificationStatus === 'granted' ? 'Survival Conflict' : 'تفعيل الإشعارات'}
               </p>
+              
+              {/* Install Button (Visible only if installable) */}
+              {installPrompt && (
+                <button 
+                  onClick={handleInstallClick}
+                  className="mt-3 flex items-center gap-2 mx-auto bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1.5 px-4 rounded-full shadow-lg shadow-blue-200 transition-all animate-bounce"
+                >
+                  <Download size={14} />
+                  تثبيت التطبيق
+                </button>
+              )}
             </div>
           </div>
 
