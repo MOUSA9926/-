@@ -81,18 +81,36 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
     return () => clearInterval(interval);
   }, [alarms]); 
 
-  const sendBrowserNotification = (title: string, body: string) => {
+  const sendBrowserNotification = async (title: string, body: string) => {
     if (Notification.permission === 'granted') {
+      const options = {
+        body: body,
+        icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
+        dir: 'rtl' as NotificationDirection,
+        lang: 'ar',
+        vibrate: [200, 100, 200, 100, 200],
+        tag: 'survival-alarm', // Replaces older notifications with same tag
+        renotify: true, // Vibrate again even if replacing
+        requireInteraction: true, // Keeps notification on screen until user interacts (Important for alarms)
+      };
+
       try {
-        new Notification(title, {
-          body: body,
-          icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
-          dir: 'rtl',
-          lang: 'ar',
-          vibrate: [200, 100, 200]
-        } as any);
+        // Attempt to use Service Worker registration for "System" notification
+        // This is much better for background/minimized scenarios
+        const reg = await navigator.serviceWorker.ready;
+        if (reg && reg.showNotification) {
+          await reg.showNotification(title, options);
+        } else {
+          // Fallback to standard API if SW not ready
+          new Notification(title, options);
+        }
       } catch (e) {
-        console.error("Notification failed", e);
+        console.error("Service Worker notification failed, falling back", e);
+        try {
+           new Notification(title, options as any);
+        } catch (err) {
+           console.error("Standard notification failed", err);
+        }
       }
     }
   };
@@ -100,6 +118,7 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   const checkAlarms = (currentTime: Date) => {
     const triggeredAlarms = alarms.filter(alarm => {
       const diff = currentTime.getTime() - alarm.datetime.getTime();
+      // Trigger if time matches (within 2 seconds window) and active
       return diff >= 0 && diff < 2000 && alarm.isActive;
     });
 
@@ -107,13 +126,13 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
       triggeredAlarms.forEach(alarm => {
         const eventName = EVENT_TYPES.find(e => e.id === alarm.eventTypeId)?.label || 'تنبيه';
         
-        // Play sound if possible (requires interaction first usually, but notification sound works via OS)
         sendBrowserNotification(
           `حان موعد: ${eventName}`,
-          `الحساب: ${alarm.accountName}`
+          `الحساب: ${alarm.accountName} - حان وقت الدفاع!`
         );
 
         if (alarm.eventTypeId === 'bear_trap') {
+          // Auto-reschedule Bear Trap for 48 hours
           const nextDate = new Date(alarm.datetime);
           nextDate.setHours(nextDate.getHours() + 48);
           
@@ -123,6 +142,7 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
               : a
           ).sort((a, b) => a.datetime.getTime() - b.datetime.getTime()));
         } else {
+          // Remove one-time alarms
           removeAlarm(alarm.id);
         }
       });
