@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, Plus, Trash2, Calendar, CheckCircle2, User, Timer, ShieldAlert, Axe, RefreshCw, Clock, Eye, EyeOff, Zap } from 'lucide-react';
+import { Bell, Plus, Trash2, Calendar, CheckCircle2, User, Timer, ShieldAlert, Axe, RefreshCw, Zap } from 'lucide-react';
 import { Alarm, EventTypeConfig, EventTypeId } from '../types';
 
 const EVENT_TYPES: EventTypeConfig[] = [
@@ -12,6 +12,9 @@ interface AlarmWidgetProps {
   notificationPermission: NotificationPermission;
 }
 
+// Silent MP3 Base64 - keeps the browser thread alive on mobile
+const SILENT_AUDIO = 'data:audio/mp3;base64,SUQzBAAAAAAAI1RTSVMAAAAPAAADTGF2ZjU4LjIwLjEwMAAAAAAAAAAAAAAA//OEAAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAAEAAABIADAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD//////////////////////////////////////////////////////////////////wAAAP//OEAAAAAAAAAAAAAAAAAAAAAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAAAAAAAAAAAAACCAAAAAAAAABAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA//OECQAAAAABBAAAAAAAAAAAAP/zjhAABQAAAAAA';
+
 const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => {
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   
@@ -22,54 +25,29 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   const [timeInput, setTimeInput] = useState('');
   
   const [isAdding, setIsAdding] = useState(false);
-  
-  // Wake Lock State
-  const [wakeLock, setWakeLock] = useState<WakeLockSentinel | null>(null);
-  const [isWakeLockActive, setIsWakeLockActive] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Global Timer for Countdowns
   const [now, setNow] = useState(new Date());
 
-  // Wake Lock Function
-  const toggleWakeLock = async () => {
-    if (isWakeLockActive) {
-      if (wakeLock) {
-        await wakeLock.release();
-        setWakeLock(null);
-        setIsWakeLockActive(false);
-      }
-    } else {
-      if ('wakeLock' in navigator) {
-        try {
-          const sentinel = await navigator.wakeLock.request('screen');
-          setWakeLock(sentinel);
-          setIsWakeLockActive(true);
-          sentinel.addEventListener('release', () => {
-            setIsWakeLockActive(false);
-          });
-        } catch (err) {
-          console.error(`${err} - Wake Lock failed`);
-        }
-      }
-    }
-  };
-
-  // Re-acquire wake lock if visibility changes (app comes back to foreground)
+  // Background Mode Management (Silent Audio)
   useEffect(() => {
-    const handleVisibilityChange = async () => {
-      if (isWakeLockActive && document.visibilityState === 'visible' && !wakeLock) {
-        // Try to re-acquire
-        try {
-            const sentinel = await navigator.wakeLock.request('screen');
-            setWakeLock(sentinel);
-            setIsWakeLockActive(true);
-        } catch(e) { console.log(e) }
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isWakeLockActive, wakeLock]);
+    // Create audio element if not exists
+    if (!audioRef.current) {
+      const audio = new Audio(SILENT_AUDIO);
+      audio.loop = true;
+      audio.volume = 0.01; // Almost silent, but technically playing
+      audioRef.current = audio;
+    }
 
+    // Play/Pause based on alarms
+    if (alarms.length > 0) {
+      // Use a user interaction based trigger elsewhere, but try here too
+      audioRef.current.play().catch(e => console.log("Audio autoplay prevented, waiting for interaction", e));
+    } else {
+      audioRef.current.pause();
+    }
+  }, [alarms.length]);
 
   // Timer Effect: Updates 'now' and checks for alarms triggering
   useEffect(() => {
@@ -82,34 +60,32 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   }, [alarms]); 
 
   const sendBrowserNotification = async (title: string, body: string) => {
+    // Play a real alarm sound here if needed, in addition to the notification
+    
     if (Notification.permission === 'granted') {
       const options = {
         body: body,
         icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
         dir: 'rtl' as NotificationDirection,
         lang: 'ar',
-        vibrate: [200, 100, 200, 100, 200],
-        tag: 'survival-alarm', // Replaces older notifications with same tag
-        renotify: true, // Vibrate again even if replacing
-        requireInteraction: true, // Keeps notification on screen until user interacts (Important for alarms)
+        vibrate: [500, 200, 500, 200, 500, 200, 500], // Aggressive vibration
+        tag: 'survival-alarm',
+        renotify: true,
+        requireInteraction: true,
       };
 
       try {
-        // Attempt to use Service Worker registration for "System" notification
-        // This is much better for background/minimized scenarios
         const reg = await navigator.serviceWorker.ready;
         if (reg && reg.showNotification) {
           await reg.showNotification(title, options);
         } else {
-          // Fallback to standard API if SW not ready
           new Notification(title, options);
         }
       } catch (e) {
-        console.error("Service Worker notification failed, falling back", e);
         try {
            new Notification(title, options as any);
         } catch (err) {
-           console.error("Standard notification failed", err);
+           console.error("Notification failed", err);
         }
       }
     }
@@ -118,7 +94,6 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   const checkAlarms = (currentTime: Date) => {
     const triggeredAlarms = alarms.filter(alarm => {
       const diff = currentTime.getTime() - alarm.datetime.getTime();
-      // Trigger if time matches (within 2 seconds window) and active
       return diff >= 0 && diff < 2000 && alarm.isActive;
     });
 
@@ -127,7 +102,7 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
         const eventName = EVENT_TYPES.find(e => e.id === alarm.eventTypeId)?.label || 'تنبيه';
         
         sendBrowserNotification(
-          `حان موعد: ${eventName}`,
+          `⚠️ حان موعد: ${eventName}`,
           `الحساب: ${alarm.accountName} - حان وقت الدفاع!`
         );
 
@@ -142,7 +117,6 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
               : a
           ).sort((a, b) => a.datetime.getTime() - b.datetime.getTime()));
         } else {
-          // Remove one-time alarms
           removeAlarm(alarm.id);
         }
       });
@@ -169,9 +143,19 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
     return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
+  const ensureAudioPlaying = () => {
+     // This function must be called during a user interaction (click)
+     if (audioRef.current && audioRef.current.paused) {
+       audioRef.current.play().catch(console.error);
+     }
+  };
+
   const handleAddAlarm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!accountName || !dateInput || !timeInput) return;
+
+    // Start background audio hack
+    ensureAudioPlaying();
 
     const dateTimeStr = `${dateInput}T${timeInput}`;
     const targetDate = new Date(dateTimeStr);
@@ -194,6 +178,9 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   };
   
   const handleTestAlarm = () => {
+    // Start background audio hack
+    ensureAudioPlaying();
+
     const testTime = new Date(new Date().getTime() + 10000); // Now + 10s
     const newAlarm: Alarm = {
       id: crypto.randomUUID(),
@@ -244,14 +231,6 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
               <Zap size={20} className={alarms.some(a => a.accountName === 'اختبار سريع') ? 'animate-pulse' : ''} />
             </button>
             
-            {/* Wake Lock Button */}
-            <button
-               onClick={toggleWakeLock}
-               title="إبقاء الشاشة مضيئة"
-               className={`p-2 rounded-full transition-all duration-300 ${isWakeLockActive ? 'bg-amber-100 text-amber-600 shadow-amber-100' : 'bg-slate-200/50 text-slate-400'}`}
-            >
-              {isWakeLockActive ? <Eye size={20} /> : <EyeOff size={20} />}
-            </button>
             <button 
               onClick={() => setIsAdding(!isAdding)}
               className={`p-2 rounded-full transition-all duration-300 ${isAdding ? 'bg-red-50 text-red-500 rotate-45' : 'bg-slate-800 text-white shadow-lg shadow-slate-300'}`}
