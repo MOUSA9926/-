@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, Plus, Trash2, Calendar, CheckCircle2, User, Moon, ShieldAlert, Axe, RefreshCw, Zap, Lock } from 'lucide-react';
+import { Bell, Plus, Trash2, Calendar, CheckCircle2, User, ShieldAlert, Axe, RefreshCw, Zap } from 'lucide-react';
 import { Alarm, EventTypeConfig, EventTypeId } from '../types';
 
 const EVENT_TYPES: EventTypeConfig[] = [
@@ -19,7 +19,18 @@ const SILENT_AUDIO = 'data:audio/mp3;base64,SUQzBAAAAAAAI1RTSVMAAAAPAAADTGF2ZjU4
 const ALARM_BEEP = 'https://actions.google.com/sounds/v1/alarms/beep_short.ogg';
 
 const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => {
-  const [alarms, setAlarms] = useState<Alarm[]>([]);
+  const [alarms, setAlarms] = useState<Alarm[]>(() => {
+    try {
+      const storedAlarms = localStorage.getItem('kingshot-alarms');
+      if (storedAlarms) {
+        const parsed = JSON.parse(storedAlarms);
+        return parsed.map((a: any) => ({ ...a, datetime: new Date(a.datetime) })).sort((a: Alarm, b: Alarm) => a.datetime.getTime() - b.datetime.getTime());
+      }
+    } catch (error) {
+      console.error("Failed to parse alarms from localStorage", error);
+    }
+    return [];
+  });
   
   // Form State
   const [accountName, setAccountName] = useState('');
@@ -28,58 +39,22 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   const [timeInput, setTimeInput] = useState('');
   
   const [isAdding, setIsAdding] = useState(false);
-  const [isBedtimeMode, setIsBedtimeMode] = useState(false); // New Bedtime Mode
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const beepRef = useRef<HTMLAudioElement | null>(null);
-  const wakeLockRef = useRef<any>(null); // Reference for Wake Lock
-
+  
   // Global Timer for Countdowns
   const [now, setNow] = useState(new Date());
 
-  // --- 1. Bedtime Mode & Wake Lock Logic ---
-  const toggleBedtimeMode = async () => {
-    if (!isBedtimeMode) {
-      // Enable Bedtime Mode
-      try {
-        if ('wakeLock' in navigator) {
-          wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
-          setIsBedtimeMode(true);
-          ensureAudioPlaying(); // Start silent audio
-          console.log('Wake Lock active');
-        } else {
-          alert('هاتفك لا يدعم ميزة إبقاء الشاشة مفتوحة تلقائياً. يرجى إبقاء الشاشة مفتوحة يدوياً والشاحن موصول.');
-          setIsBedtimeMode(true);
-        }
-      } catch (err) {
-        console.error(`${err} - Wake Lock failed`);
-        setIsBedtimeMode(true); // Enable UI anyway
-      }
-    } else {
-      // Disable Bedtime Mode
-      if (wakeLockRef.current) {
-        await wakeLockRef.current.release();
-        wakeLockRef.current = null;
-      }
-      setIsBedtimeMode(false);
-      console.log('Wake Lock released');
-    }
-  };
-
-  // Re-acquire wake lock if visibility changes (user switches tabs and comes back)
+  // --- 1. Data Persistence ---
   useEffect(() => {
-    const handleVisibilityChange = async () => {
-      if (wakeLockRef.current !== null && document.visibilityState === 'visible') {
-        try {
-          wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
-        } catch (e) {
-          console.error('Re-acquiring wake lock failed', e);
-        }
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, []);
+    try {
+      localStorage.setItem('kingshot-alarms', JSON.stringify(alarms));
+    } catch (error) {
+      console.error("Failed to save alarms to localStorage", error);
+    }
+  }, [alarms]);
+
 
   // --- 2. Audio Setup ---
   useEffect(() => {
@@ -96,12 +71,12 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
       beepRef.current = beep;
     }
 
-    if (alarms.length > 0 || isBedtimeMode) {
+    if (alarms.length > 0) {
       audioRef.current.play().catch(e => console.log("Silent audio autoplay prevented", e));
     } else {
       audioRef.current.pause();
     }
-  }, [alarms.length, isBedtimeMode]);
+  }, [alarms.length]);
 
   // --- 3. Timer & Check Logic ---
   useEffect(() => {
@@ -121,10 +96,8 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   };
 
   const sendBrowserNotification = async (title: string, body: string) => {
-    // 1. Play Sound (Always works if app is open/wake locked)
     playAlarmSound();
 
-    // 2. Try Service Worker Message (Best for Background)
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({
         type: 'TRIGGER_ALARM',
@@ -132,12 +105,11 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
         body: body,
       });
     } 
-    // 3. Fallback to Standard Notification (If App is in foreground)
     else if (Notification.permission === 'granted') {
       try {
         new Notification(title, {
           body: body,
-          icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
+          icon: 'https://play-lh.googleusercontent.com/DLovyLDLznCbkDw39T-d9BUXkDbUjO9ne3_eJyA27IcfgIXR2Hmu3HqEDlYxGXnwrp0',
           dir: 'rtl',
           lang: 'ar',
           vibrate: [500, 200, 500, 200, 500],
@@ -252,12 +224,17 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
   };
 
   const formatAlarmDate = (date: Date) => {
-    return date.toLocaleString('ar-IQ', {
-      weekday: 'short',
+    const datePart = date.toLocaleDateString('en-GB', {
+      year: '2-digit',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const timePart = date.toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
-      hour12: true
+      hour12: true,
     });
+    return `${datePart}, ${timePart}`;
   };
 
   const getEventConfig = (id: EventTypeId) => EVENT_TYPES.find(e => e.id === id) || EVENT_TYPES[2];
@@ -265,41 +242,7 @@ const AlarmWidget: React.FC<AlarmWidgetProps> = ({ notificationPermission }) => 
 
   return (
     <div className="w-full max-w-md mx-auto mt-auto mb-8 z-10 relative">
-      
-      {/* Bedtime Mode Card */}
-      <div className={`mb-4 transition-all duration-300 ${isBedtimeMode ? 'scale-105' : ''}`}>
-        <button
-          onClick={toggleBedtimeMode}
-          className={`w-full relative overflow-hidden rounded-[2rem] p-4 flex items-center justify-between shadow-lg border transition-all ${
-            isBedtimeMode 
-            ? 'bg-slate-900 border-indigo-500/50 text-indigo-100 shadow-indigo-500/20' 
-            : 'bg-white/70 border-white/80 text-slate-600'
-          }`}
-        >
-          {isBedtimeMode && (
-             <div className="absolute inset-0 bg-indigo-500/10 animate-pulse"></div>
-          )}
-          
-          <div className="flex items-center gap-3 relative z-10">
-            <div className={`p-3 rounded-full ${isBedtimeMode ? 'bg-indigo-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
-              <Moon size={24} className={isBedtimeMode ? 'fill-current' : ''} />
-            </div>
-            <div className="text-right">
-              <div className="font-bold text-sm md:text-base">وضع السرير (ضمان 100%)</div>
-              <div className={`text-[10px] md:text-xs ${isBedtimeMode ? 'text-indigo-300' : 'text-slate-400'}`}>
-                {isBedtimeMode ? 'الشاشة نشطة. الإشعارات مضمونة.' : 'اضغط للتفعيل قبل النوم'}
-              </div>
-            </div>
-          </div>
-          
-          <div className="relative z-10">
-            {isBedtimeMode ? <Lock size={20} className="text-indigo-400"/> : <div className="w-5 h-5 rounded-full border-2 border-slate-300"></div>}
-          </div>
-        </button>
-      </div>
-
-      {/* Main Card */}
-      <div className={`bg-white/60 backdrop-blur-xl border border-white/80 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_20px_40px_-12px_rgba(0,0,0,0.1)] overflow-hidden transition-all duration-300 ${isBedtimeMode ? 'opacity-50 hover:opacity-100 grayscale-[0.5]' : ''}`}>
+      <div className="bg-white/60 backdrop-blur-xl border border-white/80 rounded-[2rem] md:rounded-[2.5rem] shadow-[0_20px_40px_-12px_rgba(0,0,0,0.1)] overflow-hidden transition-all duration-300">
         
         {/* Header Section */}
         <div className="p-5 md:p-6 pb-2 flex justify-between items-center">

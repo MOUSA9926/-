@@ -1,4 +1,4 @@
-const CACHE_NAME = 'survival-app-v3';
+const CACHE_NAME = 'survival-app-v4';
 const URLS_TO_CACHE = [
   '/',
   '/index.html',
@@ -7,7 +7,7 @@ const URLS_TO_CACHE = [
   '/manifest.json',
   'https://cdn.tailwindcss.com',
   'https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;800&display=swap',
-  'https://cdn-icons-png.flaticon.com/512/942/942748.png',
+  'https://play-lh.googleusercontent.com/DLovyLDLznCbkDw39T-d9BUXkDbUjO9ne3_eJyA27IcfgIXR2Hmu3HqEDlYxGXnwrp0',
   'https://actions.google.com/sounds/v1/alarms/beep_short.ogg'
 ];
 
@@ -70,7 +70,7 @@ self.addEventListener('message', (event) => {
     const title = event.data.title || 'تنبيه';
     const options = {
       body: event.data.body || 'حان الموعد!',
-      icon: 'https://cdn-icons-png.flaticon.com/512/942/942748.png',
+      icon: 'https://play-lh.googleusercontent.com/DLovyLDLznCbkDw39T-d9BUXkDbUjO9ne3_eJyA27IcfgIXR2Hmu3HqEDlYxGXnwrp0',
       dir: 'rtl',
       lang: 'ar',
       vibrate: [500, 200, 500, 200, 500],

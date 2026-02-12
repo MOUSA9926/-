@@ -1,25 +1,25 @@
 {
-  "name": "صراع البقاء",
-  "short_name": "Survival",
+  "name": "ملوك البقاء",
+  "short_name": "kingshot",
   "start_url": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "minimal-ui"],
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
-  "description": "نظام إدارة عمليات صراع البقاء",
+  "description": "نظام إدارة عمليات ملوك البقاء",
   "orientation": "portrait",
   "scope": "/",
   "id": "/",
   "categories": ["utilities", "games"],
   "icons": [
     {
-      "src": "https://cdn-icons-png.flaticon.com/512/942/942748.png",
+      "src": "https://play-lh.googleusercontent.com/DLovyLDLznCbkDw39T-d9BUXkDbUjO9ne3_eJyA27IcfgIXR2Hmu3HqEDlYxGXnwrp0",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "https://cdn-icons-png.flaticon.com/512/942/942748.png",
+      "src": "https://play-lh.googleusercontent.com/DLovyLDLznCbkDw39T-d9BUXkDbUjO9ne3_eJyA27IcfgIXR2Hmu3HqEDlYxGXnwrp0",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

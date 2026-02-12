@@ -17,7 +17,7 @@ const TimeDisplay: React.FC<TimeDisplayProps> = ({ label, timeZone, align }) => 
     return () => clearInterval(timer);
   }, []);
 
-  const timeString = time.toLocaleTimeString('ar-IQ', {
+  const timeString = time.toLocaleTimeString('en-US', {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
@@ -25,12 +25,11 @@ const TimeDisplay: React.FC<TimeDisplayProps> = ({ label, timeZone, align }) => 
     hour12: true,
   });
 
-  const dateString = time.toLocaleDateString('ar-IQ', {
+  const dateString = time.toLocaleDateString('en-GB', {
     timeZone,
-    weekday: 'long',
     year: 'numeric',
-    month: 'long',
-    day: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
   });
 
   return (

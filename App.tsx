@@ -109,10 +109,10 @@ const App: React.FC = () => {
             
             <div className="mt-4 md:mt-6 text-center">
               <h1 className="text-2xl md:text-4xl font-black text-slate-800 tracking-tight leading-tight drop-shadow-sm">
-                صراع البقاء
+                ملوك البقاء
               </h1>
               <p className={`font-bold text-[10px] md:text-sm tracking-[0.2em] uppercase mt-1 font-sans opacity-80 transition-colors ${notificationStatus === 'granted' ? 'text-slate-600' : 'text-red-500'}`}>
-                {notificationStatus === 'granted' ? 'Survival Conflict' : 'تفعيل الإشعارات'}
+                {notificationStatus === 'granted' ? 'Kings of Survival' : 'تفعيل الإشعارات'}
               </p>
               
               {/* Install Button (Visible only if installable) */}
@@ -150,7 +150,7 @@ const App: React.FC = () => {
         {/* Footer */}
         <footer className="w-full text-center py-4">
           <p className="text-[10px] text-slate-400 font-medium">
-            &copy; 2024 Survival System. All rights reserved.
+            &copy; 2024 Kings of Survival System. All rights reserved.
           </p>
         </footer>
 
